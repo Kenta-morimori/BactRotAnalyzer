@@ -56,6 +56,8 @@ def _main(
     rise_method: str = "sustained",
     rise_settings: Optional[dict] = None,
 ):
+    from utils.functions.repellent_workflow import optional_recording_gap_limits
+
     center_estimator, stop_measurement_enabled = resolve_center_options(center_estimator, stop_measurement_enabled)
     param.post_rise_center_mode = post_rise_center_mode
 
@@ -68,6 +70,8 @@ def _main(
 
     # Keep time-list generation aligned with existing implementation.
     time_list = repellent_response.ensure_time_list(day)
+    require_rise_boundary = rise_method == "sustained"
+    gap_limits = optional_recording_gap_limits(day, time_list) if require_rise_boundary else []
     save2csv.save_repellent_avi_tiff_sample_map(input_data.get_tiff_avi_sample_map(day), day)
 
     # Both analyses consume the same source-frame measurements. The standard
@@ -103,12 +107,12 @@ def _main(
             )
             for row, clock in zip(range_rows, time_list)
         ],
+        acquisition_gap_limits=gap_limits,
         method=rise_method,
         rise_settings=rise_settings,
     )
     repellent_response.add_rise_time_to_results(day, rise_results, time_list)
     rise_indices = [result["rise_index"] for result in rise_results]
-    require_rise_boundary = rise_method == "sustained"
 
     save2csv.save_repellent_background_intensity(time_list, background_list, day)
     save2csv.save_repellent_rise_summary(rise_results, day)

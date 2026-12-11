@@ -442,21 +442,31 @@ def detect_rise_points(
     *,
     time_list=None,
     source_frame_list=None,
+    acquisition_gap_limits: Sequence[Optional[float]] = (),
     method="sustained",
     rise_settings=None,
 ):
     results = []
     for i, values in enumerate(background_list):
+        times = None if time_list is None else time_list[i]
+        limit = acquisition_gap_limits[i] if i < len(acquisition_gap_limits) else None
+        segments = None
+        if method == "sustained" and times is not None and limit is not None:
+            # Keep the detector's nominal-gap rule and also honor acquisition gaps.
+            segments = np.cumsum(np.diff(np.asarray(times, float), prepend=np.nan) > limit)
         result = detect_rise_index(
             values=values,
             baseline_ratio=baseline_ratio,
             sigma_threshold=sigma_threshold,
             min_consecutive=min_consecutive,
-            times=None if time_list is None else time_list[i],
+            times=times,
             source_frames=None if source_frame_list is None else source_frame_list[i],
+            segment_ids=segments,
             method=method,
             rise_settings=rise_settings,
         )
+        if segments is not None:
+            result["acquisition_max_dt_sec"] = limit
         result["sample_no"] = float(i + 1)
         result["num_frames"] = float(len(values))
         results.append(result)
