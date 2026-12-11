@@ -397,8 +397,13 @@ def recalculate_manifest(path):
         if type(no) is not int or no < 1 or no in seen:
             raise ValueError("unique positive original sample numbers required")
         seen.add(no)
-        raw = pd.read_csv(source(sample["centroids"]), float_precision="round_trip")
+        centroids = source(sample["centroids"])
         metadata = json.loads(source(sample["metadata"]).read_text())
+        if (image_input is not None or "csv_sha256" in metadata) and metadata.get("csv_sha256") != hashes[
+            str(centroids)
+        ]:
+            raise ValueError("centroid CSV changed; regenerate measurement manifest")
+        raw = pd.read_csv(centroids, float_precision="round_trip")
         if metadata.get("sample_no") != no or metadata.get("frame_count") != len(raw):
             raise ValueError("centroid metadata/sample identity mismatch")
         if {"x_px", "y_px"}.issubset(raw):
@@ -414,7 +419,12 @@ def recalculate_manifest(path):
         policy = acquisition_policy(source(sample["acquisition_tiff"]))
         background = None
         if "background" in sample:
-            bg = pd.read_csv(source(sample["background"]), float_precision="round_trip")
+            background_path = source(sample["background"])
+            if "background_sha256" in sample and sample["background_sha256"] != hashes[str(background_path)]:
+                raise ValueError("background CSV changed; regenerate measurement manifest")
+            bg = pd.read_csv(background_path, float_precision="round_trip")
+            if "source_frame_1based" in bg and not np.array_equal(bg.source_frame_1based, raw.source_frame_1based):
+                raise ValueError("background/source frame numbers differ")
             if not np.array_equal(
                 bg[sample["background_time_column"]].to_numpy(), raw.time_sec.to_numpy(), equal_nan=True
             ):

@@ -328,7 +328,11 @@ def test_real_mp4_contains_every_frame_and_roi_panels_align(tmp_path):
 
 
 def test_http_batch_approval_and_video_range_are_local_and_persistent(tmp_path, fake_encoder):
-    path, _ = draft(tmp_path)
+    path, settings = draft(tmp_path)
+    other = copy.deepcopy(settings["samples"][0])
+    other.update(sample_no=9, input_id="held")
+    settings["samples"].append(other)
+    inputs._write(path, settings)
     server = editor_server(path, review_root=tmp_path / "reviews")
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -349,7 +353,11 @@ def test_http_batch_approval_and_video_range_are_local_and_persistent(tmp_path, 
         post("/review/start", {})
         finish(server.review)
         status = post("/review/status", {})
-        assert status["entries"]["7"]["eligible"]
+        assert status["entries"]["7"]["eligible"] and status["entries"]["9"]["eligible"]
+        with pytest.raises(HTTPError) as invalid_approval:
+            post("/review/approve", dict(samples=None, revision=initial["revision"]))
+        assert invalid_approval.value.code == 400
+        assert post("/settings", {})["revision"] == initial["revision"]
         url = base + "/review/media?sample_no=7&token=" + token
         with pytest.raises(HTTPError) as denied:
             urlopen(base + "/review/media?sample_no=7")
@@ -365,6 +373,10 @@ def test_http_batch_approval_and_video_range_are_local_and_persistent(tmp_path, 
         post("/exit", {})
         thread.join(5)
         assert not thread.is_alive() and video.is_file()
+        reopened = Editor(path, review_root=tmp_path / "reviews").settings()
+        assert reopened["held_samples"] == [9]
+        assert reopened["readiness"]["ready_samples"] == [7]
+        assert reopened["review"]["entries"]["9"]["eligible"]
     finally:
         server.review.close()
         server.shutdown()

@@ -18,7 +18,7 @@
 const $=id=>document.getElementById(id);
 const token='EDITOR_TOKEN';
 let doc,current,draft,view,presentation,job={status:'idle',entries:{}},dirty=false,stopped=false,exiting=false,pollTimer,previewTimer,version=0,previewVersion=0,loading=false,detailsKey='',startPoint,approving=false,pendingApproval,roiKnown=false;
-const held=new Set();
+let held=new Set();
 function message(value,error=false){if(stopped)return;$('message').textContent=value;$('message').className=error?'error':''}
 async function api(path,body={}){const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Editor-Token':token},body:JSON.stringify(body)});const value=await response.json();if(!response.ok)throw Error(value.error);return value}
 function reasonLabel(value){const labels={no_central_candidate:'中央の対象候補なし',ambiguous_central_candidate:'中央候補が複数あり選べません',central_candidate_on_image_edge:'中央候補が画像端に接触',automatic_roi_unavailable:'ROIを推定できません',no_valid_timestamp:'有効な時刻がありません',invalid_seed_time:'対象指定フレームの時刻欠測',seed_not_foreground:'対象点が前景の外です',roi_edge:'ROI端への接触',reacquired:'再捕捉',recording_boundary:'撮影区間の境界',invalid_time:'時刻欠測',not_found:'対象を検出できません',merged:'別の領域との結合',merged_or_too_large:'結合または大きすぎる領域',contact_unresolved:'接触で対象を判別できません',too_small:'小さすぎる領域'};const matched=/^frame (\d+): (.*)$/.exec(value);return matched?'元フレーム'+matched[1]+': '+(labels[matched[2]]||matched[2]):labels[value]||value}
@@ -37,7 +37,7 @@ function renderJob(){
  $('approvalSummary').textContent=`解析対象 ${selected.length}件（No. ${selected.join(', ')||'なし'}）／ 保留No. ${pending.join(', ')||'なし'}`;
 }
 function savedStatus(){ $('day').textContent=doc.day;$('settingsPath').textContent='保存先: '+doc.settings_path;$('savedSummary').textContent='保存済みの解析可能No.: '+(doc.readiness.ready_samples.join(', ')||'なし');$('savedStatus').textContent=doc.readiness.summary;$('order').checked=doc.order_confirmed }
-async function refresh(){doc=await api('/settings');job=doc.review;savedStatus();$('sample').replaceChildren();doc.samples.forEach(s=>{const option=document.createElement('option');option.value=s.sample_no;option.textContent=`No.${s.sample_no} · ${s.input_id}`;$('sample').append(option)});renderJob()}
+async function refresh(){doc=await api('/settings');held=new Set(doc.held_samples);job=doc.review;savedStatus();$('sample').replaceChildren();doc.samples.forEach(s=>{const option=document.createElement('option');option.value=s.sample_no;option.textContent=`No.${s.sample_no} · ${s.input_id}`;$('sample').append(option)});renderJob()}
 function fields(){draft.threshold=Number($('threshold').value);draft.roi=['rx','ry','rw','rh'].map(id=>Number($(id).value));return {sample_no:current.sample_no,index:Number($('frame').value),threshold:draft.threshold,roi:draft.roi,seeds:draft.seeds}}
 function roiFields(){['rx','ry','rw','rh'].forEach((id,i)=>$(id).value=draft.roi[i])}
 async function loadSample(number,force=false){
