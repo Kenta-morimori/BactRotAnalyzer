@@ -6,7 +6,7 @@ import shutil
 import tempfile
 import threading
 from datetime import datetime
-from typing import Dict, List, Literal, Optional, Sequence, Tuple, TypedDict
+from typing import Any, Dict, List, Literal, Optional, Sequence, Tuple, TypedDict
 
 import cv2
 import numpy as np
@@ -254,6 +254,41 @@ def _align_interval_times_and_av(time_arr: Sequence[float], av_arr: Sequence[flo
 
 
 def detect_rise_index(
+    values,
+    baseline_ratio=0.5,
+    sigma_threshold=3.0,
+    min_consecutive=3,
+    *,
+    times=None,
+    source_frames=None,
+    segment_ids=None,
+    max_dt=None,
+    method="sustained",
+    rise_settings=None,
+):
+    """Keep the numeric result keys; sustained detection requires original time.
+
+    The first three parameters describe only the legacy detector. Explicit
+    sustained settings use seconds and are saved separately in the diagnostics.
+    """
+    if method == "legacy":
+        result = _detect_rise_index_legacy(values, baseline_ratio, sigma_threshold, min_consecutive)
+        return result
+    if method != "sustained":
+        raise ValueError("rise method must be sustained or legacy")
+    from utils.functions.background_rise import RiseSettings, detect_sustained_rise
+
+    settings = RiseSettings(**(rise_settings or {}))
+    if times is None:
+        result = detect_sustained_rise(values, np.full(len(values), np.nan), settings=settings)
+        result["reason"] = "original_timestamps_required"
+        return result
+    return detect_sustained_rise(
+        values, times, source_frames=source_frames, segment_ids=segment_ids, max_dt=max_dt, settings=settings
+    )
+
+
+def _detect_rise_index_legacy(
     values: Sequence[float],
     baseline_ratio: float = 0.5,
     sigma_threshold: float = 3.0,
@@ -404,15 +439,34 @@ def detect_rise_points(
     baseline_ratio: float = 0.5,
     sigma_threshold: float = 3.0,
     min_consecutive: int = 3,
-) -> List[Dict[str, float]]:
-    results: List[Dict[str, float]] = []
+    *,
+    time_list=None,
+    source_frame_list=None,
+    acquisition_gap_limits: Sequence[Optional[float]] = (),
+    method="sustained",
+    rise_settings=None,
+):
+    results = []
     for i, values in enumerate(background_list):
+        times = None if time_list is None else time_list[i]
+        limit = acquisition_gap_limits[i] if i < len(acquisition_gap_limits) else None
+        segments = None
+        if method == "sustained" and times is not None and limit is not None:
+            # Keep the detector's nominal-gap rule and also honor acquisition gaps.
+            segments = np.cumsum(np.diff(np.asarray(times, float), prepend=np.nan) > limit)
         result = detect_rise_index(
             values=values,
             baseline_ratio=baseline_ratio,
             sigma_threshold=sigma_threshold,
             min_consecutive=min_consecutive,
+            times=times,
+            source_frames=None if source_frame_list is None else source_frame_list[i],
+            segment_ids=segments,
+            method=method,
+            rise_settings=rise_settings,
         )
+        if segments is not None:
+            result["acquisition_max_dt_sec"] = limit
         result["sample_no"] = float(i + 1)
         result["num_frames"] = float(len(values))
         results.append(result)
@@ -1018,6 +1072,8 @@ def resolve_rotation_stop_indices(
     rise_indices: Sequence[float],
     automatic_stop_indices: Sequence[float],
     manual_stop_indices: Optional[Sequence[Optional[int]]] = None,
+    *,
+    require_rise_boundary: bool = False,
 ) -> Tuple[List[float], List[str]]:
     """Prefer valid manual stop indices, with automatic detection as fallback."""
     n = min(len(time_list), len(rise_indices), len(automatic_stop_indices))
@@ -1025,7 +1081,12 @@ def resolve_rotation_stop_indices(
     sources: List[str] = []
     for i in range(n):
         m = len(time_list[i])
-        rise_idx = _normalize_rise_index(float(rise_indices[i]), m)
+        boundary = float(rise_indices[i])
+        if require_rise_boundary and not np.isfinite(boundary):
+            resolved.append(float("nan"))
+            sources.append("rise_boundary_unavailable")
+            continue
+        rise_idx = _normalize_rise_index(boundary, m)
         manual_idx = (
             manual_stop_indices[i] if manual_stop_indices is not None and i < len(manual_stop_indices) else None
         )
@@ -1192,6 +1253,8 @@ def split_coordinate_components_by_rise(
     y_corr_list: Sequence[Sequence[float]],
     rise_indices: Sequence[float],
     mode: str,
+    *,
+    require_rise_boundary: bool = False,
 ) -> Tuple[
     List[List[float]],
     List[List[float]],
@@ -1228,7 +1291,8 @@ def split_coordinate_components_by_rise(
         xg = np.asarray(x_corr_list[i], dtype=float)
         yg = np.asarray(y_corr_list[i], dtype=float)
         m = min(len(t), len(xb), len(yb), len(xc), len(yc), len(xg), len(yg))
-        if m <= 0:
+        boundary = float(rise_indices[i])
+        if m <= 0 or (require_rise_boundary and not np.isfinite(boundary)):
             out_t.append([])
             out_x_before.append([])
             out_y_before.append([])
@@ -1245,7 +1309,7 @@ def split_coordinate_components_by_rise(
         yc = yc[:m]
         xg = xg[:m]
         yg = yg[:m]
-        rise_idx = _normalize_rise_index(float(rise_indices[i]), m)
+        rise_idx = _normalize_rise_index(boundary, m)
 
         if mode == "pre":
             sl = slice(0, rise_idx)
@@ -1273,6 +1337,8 @@ def split_rotational_series_by_rise(
     rise_indices: Sequence[float],
     mode: str,
     rise_time_list: Optional[Sequence[float]] = None,
+    *,
+    require_rise_boundary: bool = False,
 ) -> Tuple[List[List[float]], List[List[float]], List[List[float]]]:
     out_time: List[List[float]] = []
     out_angle: List[List[float]] = []
@@ -1290,8 +1356,14 @@ def split_rotational_series_by_rise(
         av = av[:m] if point_sampled else av[: max(0, m - 1)]
 
         orig_idx = int(valid_indices[i])
-        rise_idx = _normalize_rise_index(float(rise_indices[orig_idx]), m) if orig_idx < len(rise_indices) else m
+        boundary = float(rise_indices[orig_idx]) if orig_idx < len(rise_indices) else np.nan
+        if require_rise_boundary and not np.isfinite(boundary):
+            out_time.append([])
+            out_angle.append([])
+            out_av.append([])
+            continue
 
+        rise_idx = _normalize_rise_index(boundary, m)
         if rise_time_list is not None:
             rise_time = rise_time_list[orig_idx] if orig_idx < len(rise_time_list) else np.nan
             rise_idx = int(np.searchsorted(t, rise_time)) if np.isfinite(rise_time) else m
@@ -1454,7 +1526,7 @@ def run_pre_rise_fluctuation(
 
 def add_rise_time_to_results(
     day: str,
-    results: List[Dict[str, float]],
+    results: List[Dict[str, Any]],
     time_list: Sequence[Sequence[float]],
 ) -> None:
     flag_use_manual_rise_time = param.get_flag_use_manual_rise_time(day, default_flag=False)
@@ -1477,6 +1549,11 @@ def add_rise_time_to_results(
                 continue
             manual_rise_time = float(manual_rise_time)
             manual_override_list[i] = True
+            if "method" in result:
+                result["automatic_detection"] = dict(result)
+                result.update(method="manual_time_config", status="provided", reason="manual_time_config")
+                result["rise_time_sec"] = None
+                result["rise_source_frame"] = None
 
             if i >= len(time_list):
                 result["rise_index"] = np.nan

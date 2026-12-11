@@ -13,6 +13,7 @@
 | [0006](0006-provided-brightness-rise.md) | ユーザー作成Mean CSV、TIFF元観測との対応、従来の背景上昇点検出 |
 | [0007](0007-default-image-settings.md) | データセット単位の既定JSON、保存入力源と省略時の互換性 |
 | [0008](0008-batch-tiff-review.md) | 中央対象の自動候補、保存動画での一括承認と明示的な解析対象 |
+| [0009](0009-sustained-background-rise.md) | 実時刻による頑健な持続上昇検出と画像承認・測定の互換移行 |
 | [0024](0024-long-axis-fluctuation.md) | 長軸角の回転符号と、欠測・時刻を保持する揺らぎ解析 |
 | [0025](0025-centered-orbit-timebase.md) | 中心相対座標と周回角速度のフレーム・時刻対応 |
 

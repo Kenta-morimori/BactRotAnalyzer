@@ -109,6 +109,7 @@ def collect_results(
         series_role=f"existing_{estimator}_primary",
         physical_reversal_assessment="not_assessed",
         rise_source_frames=cut,
+        rise_results=rises,
         source_frame_ranges=ranges,
         measurement_processing="existing backend unchanged; export performs no smoothing or fitting",
     )
@@ -178,12 +179,12 @@ def _switching_table(root, observations, rise_frames):
 def _fluctuation_tables(root, observations):
     base = Path(root) / "02_pre_rise_fluctuation"
     mapping_path = base / "sample_index_map.csv"
-    if not mapping_path.exists():
-        return None, None
-    mapping = pd.read_csv(mapping_path)
-    mapping = dict(zip(mapping.pre_rise_fluctuation_no, mapping.original_sample_no))
     folder = base / "fluctuation_analysis/SD-time-series"
     sd_path, fft_path = folder / "SD_time_series.csv", folder / "SD-time-series_fft.csv"
+    if not mapping_path.exists() or not (sd_path.exists() or fft_path.exists()):
+        return None, None
+    mapping_table = pd.read_csv(mapping_path)
+    mapping = dict(zip(mapping_table.pre_rise_fluctuation_no, mapping_table.original_sample_no))
     stats, spectra = [], []
     if sd_path.exists():
         sd = pd.read_csv(sd_path, float_precision="round_trip")

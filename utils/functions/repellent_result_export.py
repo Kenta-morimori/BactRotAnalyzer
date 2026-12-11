@@ -393,6 +393,10 @@ def export_results(
     rise_map = settings.get("rise_source_frames", {})
     for no, group in groups:
         cut = rise_map.get(str(no))
+        detection = settings.get("image_input", {}).get("rise_results", {}).get(str(no))
+        if detection is None:
+            detection = next((row for row in settings.get("rise_results", []) if row.get("sample_no") == no), None)
+        unavailable_reason = (detection or {}).get("reason") if cut is None else None
         for phase, mask in (
             ("all", np.ones(len(group), bool)),
             ("pre", group.source_frame_1based.lt(cut) if cut is not None else np.zeros(len(group), bool)),
@@ -404,7 +408,7 @@ def export_results(
                     sample_no=no,
                     phase=phase,
                     status="selected" if len(selected) else "unavailable",
-                    reason="" if len(selected) else "rise_not_provided_or_empty_range",
+                    reason="" if len(selected) else (unavailable_reason or "rise_not_provided_or_empty_range"),
                     source_start_frame_1based=selected.source_frame_1based.iloc[0] if len(selected) else np.nan,
                     source_end_frame_1based=selected.source_frame_1based.iloc[-1] if len(selected) else np.nan,
                     start_time_sec=selected.time_sec.iloc[0] if len(selected) else np.nan,
@@ -420,9 +424,14 @@ def export_results(
                 status="provided" if cut is not None else "unavailable",
             )
         )
-        detection = settings.get("image_input", {}).get("rise_results", {}).get(str(no))
         if detection is not None:
-            rises[-1].update(rise_detection_method=detection["method"], rise_detection_status=detection["status"])
+            rises[-1].update(
+                rise_detection_method=detection.get("method", "legacy"),
+                rise_detection_status=detection.get("status", "detected" if cut is not None else "not_detected"),
+                rise_detector=detection.get("detector_method", detection.get("method", "legacy")),
+                rise_reason=detection.get("reason"),
+                rise_candidate_count=len(detection.get("diagnostics", detection).get("candidates", [])),
+            )
     write("00_time_list/analysis_frame_ranges.csv", pd.DataFrame(ranges), "source-frame phase boundaries")
     write("01_brightness_change/rise_summary.csv", pd.DataFrame(rises), "provided rise boundary; no redetection")
     if "background_intensity" in table:

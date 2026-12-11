@@ -147,7 +147,9 @@ def save_figure(fig, path, *, day=None, samples=None):
     plt.close(fig)
 
 
-def phase_figures(day, samples, rise_times, *, source_starts=None, rise_indices=None, sample_numbers=None):
+def phase_figures(
+    day, samples, rise_times, *, source_starts=None, rise_indices=None, sample_numbers=None, require_rise_boundary=False
+):
     """Render phase subsets of the saved tables, with the standard panel pagination."""
     from utils.functions.make_graph import _page_path, _sample_pages
 
@@ -166,9 +168,11 @@ def phase_figures(day, samples, rise_times, *, source_starts=None, rise_indices=
             time, points = np.asarray(time, float), np.asarray(points, float)
             rise = rise_times[sample_index]
             start = source_starts[sample_index] if source_starts else 1
+            boundary = rise_indices[sample_index] if rise_indices is not None else np.nan
+            has_boundary = np.isfinite(boundary) or (rise_indices is None and np.isfinite(rise))
             cut = (
-                int(rise_indices[sample_index])
-                if rise_indices is not None and np.isfinite(rise_indices[sample_index])
+                int(boundary)
+                if np.isfinite(boundary)
                 else (int(np.searchsorted(time, rise)) if np.isfinite(rise) else len(time))
             )
             # Evaluation rows use the same original-frame boundary as the observations,
@@ -178,10 +182,11 @@ def phase_figures(day, samples, rise_times, *, source_starts=None, rise_indices=
             chosen = np.zeros(len(frame), bool)
             if phase == "all":
                 selected[:], chosen[:] = True, True
-            elif phase == "pre":
-                selected[:cut], chosen[:table_cut] = True, True
-            else:
-                selected[cut:], chosen[table_cut:] = True, True
+            elif has_boundary or not require_rise_boundary:
+                if phase == "pre":
+                    selected[:cut], chosen[:table_cut] = True, True
+                else:
+                    selected[cut:], chosen[table_cut:] = True, True
             clock, observed, table = time[selected], points[selected], frame.loc[chosen].copy()
             tables = out / "rotation_center" / f"no{sample_no:02d}"
             tables.mkdir(parents=True, exist_ok=True)

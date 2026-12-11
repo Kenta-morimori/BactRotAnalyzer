@@ -47,6 +47,39 @@ def acquisition_policy(image):
     return dict(frame_period_s=periods[0], timestamp_quantum_s=quantum)
 
 
+def recording_acquisition_policy(day, sample_name, clock):
+    """Read metadata from the first timed TIFF in the saved observation order."""
+    from utils.functions.get_tiff_info import extract_number
+
+    folder = Path(param.input_dir_bef) / day / "tiff_data" / sample_name
+    planes = sorted(
+        (path for path in folder.glob("*") if path.suffix.lower() in {".tif", ".tiff"}),
+        key=lambda path: (extract_number(path.name), path.name),
+    )
+    if not planes:
+        raise ValueError("local conic analysis requires acquisition TIFF metadata")
+    first = next((path for path, time in zip(planes, clock) if np.isfinite(time)), planes[0])
+    return acquisition_policy(first)
+
+
+def optional_recording_gap_limits(day, clocks):
+    """Use TIFF acquisition limits where available; older AVI inputs may lack metadata."""
+    from utils.functions.repellent_response import get_tiff_sample_names
+
+    limits: list[float | None] = [None] * len(clocks)
+    try:
+        names = get_tiff_sample_names(day)
+    except FileNotFoundError:
+        return limits
+    for i, (name, clock) in enumerate(zip(names, clocks)):
+        try:
+            policy = recording_acquisition_policy(day, name, clock)
+        except (KeyError, ValueError):
+            continue
+        limits[i] = policy["frame_period_s"] + policy["timestamp_quantum_s"]
+    return limits
+
+
 def _sha(path):
     digest = hashlib.sha256()
     with Path(path).open("rb") as stream:
@@ -74,7 +107,7 @@ def analyze_sample(
     rise_source_frame=None,
     identity,
     parameters=None,
-    completion_points=None
+    completion_points=None,
 ):
     """Fit every reporting anchor using all original observations in its window."""
     f = raw.source_frame_1based.to_numpy()
@@ -443,7 +476,7 @@ def recalculate_manifest(path):
             background=background,
             rise_source_frame=cut,
             identity=sample["identity"],
-            **policy
+            **policy,
         )
         observations.append(frame)
         supports.append(support)
@@ -497,13 +530,24 @@ def workflow_settings(rises, methods):
     )
 
 
-def recalculate_day(day, *, all_frames=False, baseline_ratio=0.5, sigma_threshold=3.0, min_consecutive=3):
+def recalculate_day(
+    day,
+    *,
+    all_frames=False,
+    baseline_ratio=0.5,
+    sigma_threshold=3.0,
+    min_consecutive=3,
+    rise_method="sustained",
+    rise_settings=None,
+):
     """Normal execution from source AVIs/TIFF clocks and configured background boundaries."""
     from utils.functions import raw_centroid, repellent_response
 
     clocks = repellent_response.ensure_time_list(day)
     raw_frames = raw_centroid.load_all(day, clocks)
     centroid_method = raw_centroid.METHOD
+    names = repellent_response.get_tiff_sample_names(day)
+    policies = [recording_acquisition_policy(day, name, clock) for name, clock in zip(names, clocks)]
     backgrounds = repellent_response.get_background_intensity_time_series(day, time_list=clocks)
     clocks, series, ranges = repellent_response.apply_analysis_frame_ranges(
         time_list=clocks,
@@ -516,19 +560,30 @@ def recalculate_day(day, *, all_frames=False, baseline_ratio=0.5, sigma_threshol
         baseline_ratio=baseline_ratio,
         sigma_threshold=sigma_threshold,
         min_consecutive=min_consecutive,
+        time_list=clocks,
+        source_frame_list=[
+            r.source_frame_1based.to_numpy()[
+                int(cast(Any, ranges[i]["source_start_frame_1based"]))
+                - 1 : int(cast(Any, ranges[i]["source_start_frame_1based"]))
+                - 1
+                + len(clocks[i])
+            ]
+            for i, r in enumerate(raw_frames)
+        ],
+        acquisition_gap_limits=[policy["frame_period_s"] + policy["timestamp_quantum_s"] for policy in policies],
+        method=rise_method,
+        rise_settings=rise_settings,
     )
     repellent_response.add_rise_time_to_results(day, rises, clocks)
-    names = repellent_response.get_tiff_sample_names(day)
     frames, supports, methods, cuts = [], [], {}, {}
-    for i, (clock, original, name) in enumerate(zip(clocks, raw_frames, names)):
+    for i, (clock, original, name, policy) in enumerate(zip(clocks, raw_frames, names, policies)):
         first = int(cast(Any, ranges[i]["source_start_frame_1based"]))
         raw = original.iloc[first - 1 : first - 1 + len(clock)].copy().reset_index(drop=True)
-        tiffs = sorted((Path(param.input_dir_bef) / day / "tiff_data" / name).glob("*.tif*"))
-        if not tiffs:
-            raise ValueError("local conic analysis requires acquisition TIFF metadata")
-        policy = acquisition_policy(tiffs[0])
         index = rises[i].get("rise_index", np.nan)
         cut = first + int(index) if np.isfinite(index) else None
+        rises[i]["rise_source_frame"] = cut
+        if cut is not None and int(index) < len(clock):
+            rises[i]["rise_time_sec"] = float(clock[int(index)])
         if cut is not None:
             cuts[str(i + 1)] = cut
         frame, support, method = analyze_sample(
@@ -539,7 +594,7 @@ def recalculate_day(day, *, all_frames=False, baseline_ratio=0.5, sigma_threshol
             background=backgrounds[i],
             rise_source_frame=cut,
             identity="source track assumed within continuous observed runs; not independently verified",
-            **policy
+            **policy,
         )
         frames.append(frame)
         supports.append(support)
@@ -550,7 +605,11 @@ def recalculate_day(day, *, all_frames=False, baseline_ratio=0.5, sigma_threshol
     settings.update(
         source_frame_ranges=ranges,
         rise_detection=dict(
-            baseline_ratio=baseline_ratio, sigma_threshold=sigma_threshold, min_consecutive=min_consecutive
+            method=rise_method,
+            baseline_ratio=baseline_ratio,
+            sigma_threshold=sigma_threshold,
+            min_consecutive=min_consecutive,
+            rise_settings=rise_settings,
         ),
         rise_results=rises,
     )
