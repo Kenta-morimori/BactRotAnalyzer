@@ -220,16 +220,23 @@ def configure_settings(path, *, numbers=None, confirm_order=False):
         if settings["source"] == "avi":
             continue
         rows = io.directory_rows(_resolve(path, sample["tiff_directory"]))
-        image = io.load_image(rows[0]["path"])
+        start = next((index for index, row in enumerate(rows) if row["time_sec"] is not None), len(rows))
+        setup_rows = rows[start:]
+        if not setup_rows:
+            raise ValueError(f"No.{sample['sample_no']}: at least one valid TIFF timestamp is required")
+        first = setup_rows[0]
+        image = io.load_image(first["path"])
         seed = io.pick_target(image)
         threshold = choose_threshold(image, seed, initial_threshold(sample))
-        configured = dict(sample, frames=rows, seeds={str(rows[0]["source_frame_1based"]): seed}, threshold=threshold)
+        configured = dict(
+            sample, frames=setup_rows, seeds={str(first["source_frame_1based"]): seed}, threshold=threshold
+        )
         roi, seeds, _, _, _ = io.prepare(configured, interactive=True)
         maximum = nominal_max_dt(rows)
-        for previous, row in zip(rows, rows[1:]):
+        for previous, row in zip(setup_rows, setup_rows[1:]):
             if row["time_sec"] is not None and io.recording_boundary(previous, row, maximum):
                 seeds[str(row["source_frame_1based"])] = io.pick_target(io.load_image(row["path"]))
-        for row in rows:
+        for row in setup_rows:
             seed = seeds.get(str(row["source_frame_1based"]))
             if seed is not None:
                 result = Tracker(roi, threshold, max_dt=maximum).step(

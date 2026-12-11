@@ -10,11 +10,11 @@ import hashlib
 import json
 from pathlib import Path
 
-# Audited whole-file implementation at 4619d03 (ADR 0008).
-LEGACY_INPUT = "50318534764ae7307aab6a79bd0c222f0acf0af95282efbdd3f93355ddc0ca0f"
+# Audited whole-file implementation at 1075034 (ADR 0008).
+LEGACY_INPUT = "b68521f5c7823792920778baaf3b62bfc9608f63da2bdd68995d223226b49f50"
 LEGACY_REVIEW = "d4e193d80c843e719ea7569f0398d6ad7064f1f96fc7b189abf3f3c106f43737"
 LEGACY_SCOPES = {
-    "repellent_input.py": "9dcb21a3d6a1f76e759f4cdd49bd54e4d05c84895aac33064a0dc8b7291e63f6",
+    "repellent_input.py": "d55f9d9a4a84b2ed09427931ba49ffea9e95167a028fe92b85dc510c12c6bcdd",
     "repellent_review.py": "773c1fd729a15fc4e2cf9d588fedc4781533ec2ee6d523127bf7812ad6fb5015",
 }
 EXCLUDED = {

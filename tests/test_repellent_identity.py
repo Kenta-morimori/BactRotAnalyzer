@@ -12,8 +12,8 @@ from utils.functions import repellent_identity as identity
 from utils.functions import repellent_input as inputs
 from utils.functions import repellent_review as review
 
-# Only the migrated full-file hashes are pinned to 4619d03.
-PR57_INPUT = "50318534764ae7307aab6a79bd0c222f0acf0af95282efbdd3f93355ddc0ca0f"
+# Only the migrated full-file hashes are pinned to 1075034.
+PR57_INPUT = "b68521f5c7823792920778baaf3b62bfc9608f63da2bdd68995d223226b49f50"
 PR57_REVIEW = "d4e193d80c843e719ea7569f0398d6ad7064f1f96fc7b189abf3f3c106f43737"
 
 
@@ -64,15 +64,21 @@ def test_legacy_review_migration_never_accepts_changed_image_contract(change):
     assert not identity.compatible_review(saved, current)
 
 
-def test_review_migration_rejects_evidence_from_before_acquisition_gap_change():
-    current = review.implementation()
-    saved = legacy_review(current)
-    saved["code"].update(
+@pytest.mark.parametrize(
+    "earlier_code",
+    [
         {
             "repellent_input.py": "8b505ca226831a716a7bc9ee04b032da34516ff42ff4554c97fc2d3501b45c33",
             "tiff_roi_io.py": "a719a19dfb811cfd8f2b3d380ed1fdc248aeb7c776ff5046a0fefe234dbb3968",
-        }
-    )
+        },
+        {"repellent_input.py": "50318534764ae7307aab6a79bd0c222f0acf0af95282efbdd3f93355ddc0ca0f"},
+    ],
+    ids=["before-acquisition-gap-fix", "before-opencv-setup-fix"],
+)
+def test_review_migration_rejects_earlier_image_implementations(earlier_code):
+    current = review.implementation()
+    saved = legacy_review(current)
+    saved["code"].update(earlier_code)
     assert not identity.compatible_review(saved, current)
 
 
