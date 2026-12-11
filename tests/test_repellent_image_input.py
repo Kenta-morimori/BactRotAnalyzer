@@ -529,3 +529,30 @@ def test_default_short_recording_has_reason_and_no_zero_boundary(tmp_path):
     rise = document["image_input"]["rise_results"]["7"]
     assert rise["status"] == "not_detected" and rise["rise_source_frame"] is None
     assert rise["rise_time_sec"] is None and "insufficient_continuous" in rise["reason"]
+
+
+def test_mean_rise_cannot_use_support_across_tiff_acquisition_gap(tmp_path):
+    path, settings = settings_file(tmp_path, frames=40, frame_period=1.0, missing_time=False)
+    folder = Path(settings["samples"][0]["tiff_directory"])
+    for frame in sorted(folder.glob("*.tif"))[15:]:
+        with Image.open(frame) as image:
+            plane, tags = np.array(image), dict(image.tag_v2)
+        stamp = datetime.strptime(tags[306], "%m/%d/%Y %H:%M:%S.%f") + timedelta(seconds=0.25)
+        tags[306] = stamp.strftime("%m/%d/%Y %H:%M:%S.%f")
+        Image.fromarray(plane).save(frame, tiffinfo=tags)
+    time = np.arange(40, dtype=float)
+    time[15:] += 0.25
+    values = 100 + 20 * (time >= 15) + 0.02 * np.sin(2.3 * time)
+    mean_csv(tmp_path, count=len(time), values=values)
+    inputs.attach_brightness_settings(path)
+
+    # The empirical clock alone sees a typical one-second interval here.
+    assert detect_rise_index(values, times=time)["status"] == "detected"
+    document = json.loads(prepare(path).read_text())
+    entry = document["samples"][0]
+    raw = pd.read_csv(entry["centroids"])
+    assert raw.segment_id.to_list() == [0] * 15 + [1] * 25
+    np.testing.assert_allclose(raw.time_sec, time)
+    assert entry["rise_source_frame"] is None
+    rise = document["image_input"]["rise_results"]["7"]
+    assert rise["status"] == "not_detected" and rise["reason"] == "gap_or_missing_observations"

@@ -358,7 +358,7 @@ def _background_series(background, path, rows, sample, raw, all_frames):
     return bg
 
 
-def _background_rise(background, bg, options):
+def _background_rise(background, bg, options, *, segment_ids):
     from utils.functions.repellent_response import detect_rise_index
 
     manual = background.get("rise_source_frame")
@@ -374,6 +374,7 @@ def _background_rise(background, bg, options):
             bg.background_intensity.to_numpy(float),
             times=bg.time_sec.to_numpy(float),
             source_frames=bg.source_frame_1based.to_numpy(),
+            segment_ids=segment_ids,
             method=method,
             rise_settings=settings,
             **effective,
@@ -561,7 +562,7 @@ def prepare_measurements(
                     else "explicit original frames and timestamps"
                 ),
             )
-            rise = _background_rise(background, bg, rise_options)
+            rise = _background_rise(background, bg, rise_options, segment_ids=raw.segment_id.to_numpy())
             rise_results[str(sample["sample_no"])] = rise
             bg_key = hashlib.sha256(
                 (key + _hash(bg_path) + background.get("format", "source_aligned")).encode()

@@ -36,14 +36,21 @@ def test_audited_image_scopes_match_and_background_only_edit_is_independent(tmp_
     assert identity.image_scope(path) != original
 
 
-@pytest.mark.parametrize("change", ["input", "review", "tracker", "runtime", "unknown_legacy", "extra_field"])
+@pytest.mark.parametrize(
+    "change", ["input", "review", "tracker", "timebase", "runtime", "unknown_legacy", "extra_field"]
+)
 def test_legacy_review_migration_never_accepts_changed_image_contract(change):
     current = review.implementation()
     saved = legacy_review(current)
     assert identity.compatible_review(saved, current)
-    if change in {"input", "review", "tracker"}:
-        name = {"input": "repellent_input.py", "review": "repellent_review.py", "tracker": "tiff_roi.py"}[change]
-        current["code"][name] = "changed"
+    image_dependencies = {
+        "input": "repellent_input.py",
+        "review": "repellent_review.py",
+        "tracker": "tiff_roi.py",
+        "timebase": "tiff_roi_io.py",
+    }
+    if change in image_dependencies:
+        current["code"][image_dependencies[change]] = "changed"
     elif change == "runtime":
         current["runtime"]["numpy"] = "different"
     elif change == "unknown_legacy":
