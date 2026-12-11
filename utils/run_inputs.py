@@ -6,11 +6,11 @@ from pathlib import Path
 from utils.run_context import REPOSITORY
 
 
-def dataset_inputs(day, repository=REPOSITORY, output_root=None):
+def dataset_inputs(day, repository=REPOSITORY):
     """Raw dataset plus existing shared caches that may supply observations."""
     root = Path(repository)
     yield root / "data" / day
-    cache = (Path(output_root) if output_root is not None else root / "outputs") / day
+    cache = root / "outputs" / day
     for name in (
         "raw_centroid",
         "time_list.csv",
