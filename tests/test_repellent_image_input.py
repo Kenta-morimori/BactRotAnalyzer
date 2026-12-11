@@ -116,6 +116,56 @@ def test_tiff_bridge_keeps_original_frames_missing_time_reason_and_reacquisition
     assert not list((tmp_path / "outputs").rglob("sample7"))
 
 
+def test_missing_first_tiff_time_keeps_first_observation_and_mean_row(tmp_path):
+    path, settings = settings_file(tmp_path, frames=24)
+    sample = settings["samples"][0]
+    first = Path(sample["tiff_directory"]) / "recording_00000.tif"
+    with Image.open(first) as image:
+        plane, tags = np.array(image), dict(image.tag_v2)
+    del tags[306]
+    Image.fromarray(plane).save(first, tiffinfo=tags)
+    mean = tmp_path / "mean.csv"
+    pd.DataFrame({"[inch]": np.arange(24), "Mean": np.arange(24) + 10}).to_csv(mean, index=False)
+    sample.update(seeds={"2": [37, 30]}, background=dict(csv=str(mean), format="imagej_mean"))
+    inputs._write(path, settings)
+
+    manifest = prepare(path)
+    entry = json.loads(manifest.read_text())["samples"][0]
+    assert Path(entry["acquisition_tiff"]).name == "recording_00001.tif"
+    raw = pd.read_csv(entry["centroids"])
+    assert raw.source_frame_1based.to_list() == list(range(1, 25))
+    assert raw.loc[0, ["time_sec", "x_um", "y_um"]].isna().all()
+    assert raw.loc[0, "reason"] == "invalid_time"
+    assert raw.loc[1, "time_sec"] == 0 and np.isfinite(raw.loc[1, "x_um"])
+    bundle, _ = recalculate_manifest(manifest)
+    observed = bundle["observations"]
+    np.testing.assert_array_equal(observed.source_frame_1based, raw.source_frame_1based)
+    np.testing.assert_allclose(observed.time_sec, raw.time_sec, equal_nan=True)
+    assert observed.loc[:1, "angular_velocity_rad_s"].isna().all()
+    assert observed.background_intensity.to_list() == list(range(10, 34))
+
+
+@pytest.mark.parametrize("input_key", ["centroids", "background"])
+def test_recalculate_rejects_changed_generated_csv(tmp_path, input_key):
+    path, settings = settings_file(tmp_path, frames=24)
+    mean = tmp_path / "mean.csv"
+    pd.DataFrame({"[inch]": np.arange(24), "Mean": np.arange(24) + 10}).to_csv(mean, index=False)
+    settings["samples"][0]["background"] = dict(csv=str(mean), format="imagej_mean")
+    inputs._write(path, settings)
+    manifest = prepare(path)
+    entry = json.loads(manifest.read_text())["samples"][0]
+
+    csv = Path(entry[input_key])
+    table = pd.read_csv(csv)
+    if input_key == "centroids":
+        table.loc[0, ["x_px", "x_um"]] = [35.0, 7.0]
+    else:
+        table.loc[0, "background_intensity"] = 999
+    table.to_csv(csv, index=False)
+    with pytest.raises(ValueError, match="CSV changed; regenerate"):
+        recalculate_manifest(manifest)
+
+
 def test_cache_reuse_setting_changes_input_changes_and_tampering_are_distinct(tmp_path, monkeypatch):
     path, settings = settings_file(tmp_path)
     first = prepare(path)

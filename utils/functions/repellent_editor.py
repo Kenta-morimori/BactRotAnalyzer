@@ -59,6 +59,7 @@ class Editor:
             day=settings["day"],
             source=settings["source"],
             order_confirmed=settings["order_confirmed"] or self.confirm_order,
+            held_samples=(settings.get("review") or {}).get("held_samples", []),
             samples=selected_samples(settings, self.numbers),
             all_sample_numbers=[s["sample_no"] for s in settings["samples"]],
             revision=_hash(self.path),
@@ -67,6 +68,15 @@ class Editor:
             readiness=saved_readiness(settings, review_state),
             review=review_state,
         )
+
+    def approve(self, request):
+        numbers = request["samples"]
+        if not isinstance(numbers, list) or not numbers or any(type(number) is not int for number in numbers):
+            raise ValueError("承認対象のNo.を選択してください")
+        if not set(numbers) <= {sample["sample_no"] for sample in self.settings()["samples"]}:
+            raise ValueError("この画面に表示されているNo.を指定してください")
+        self.review.approve(numbers, request["revision"], request.get("order_confirmed") is True)
+        return self.settings()
 
     def recording(self, number):
         if type(number) is not int:
@@ -330,10 +340,7 @@ def editor_server(path, numbers=None, confirm_order=False, review_root=None, rec
                     "/review/start": lambda: editor.review.start(request.get("samples"), request.get("overrides")),
                     "/review/details": lambda: editor.review.details(request["sample_no"]),
                     "/review/cancel": editor.review.interrupt,
-                    "/review/approve": lambda: editor.review.approve(
-                        request["samples"], request["revision"], request.get("order_confirmed") is True
-                    )
-                    and editor.settings(),
+                    "/review/approve": lambda: editor.approve(request),
                 }
                 action = actions.get(urlparse(self.path).path)
                 if action is None:

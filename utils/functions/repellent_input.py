@@ -455,7 +455,10 @@ def prepare_measurements(
         rise_options.update(rise_detection)
     for sample in samples:
         rows = io.directory_rows(_resolve(path, sample["tiff_directory"]))
-        policy = acquisition_policy(rows[0]["path"])
+        acquisition_tiff = next((row["path"] for row in rows if row["time_sec"] is not None), None)
+        if acquisition_tiff is None:
+            raise ValueError(f"No.{sample['sample_no']}: at least one valid TIFF timestamp is required")
+        policy = acquisition_policy(acquisition_tiff)
         paths = [Path(row["path"]) for row in rows]
         if source == "avi":
             paths.append(_resolve(path, sample["avi"]))
@@ -532,7 +535,7 @@ def prepare_measurements(
             sample_no=sample["sample_no"],
             centroids=str(csv),
             metadata=str(metadata),
-            acquisition_tiff=rows[0]["path"],
+            acquisition_tiff=acquisition_tiff,
             identity=(
                 "batch reviewed central/manual target within independent continuous runs; unverified physical identity"
                 if reviewed is not None
@@ -567,6 +570,7 @@ def prepare_measurements(
             bg.to_csv(bg_cache, index=False, float_format="%.17g")
             entry.update(
                 background=str(bg_cache),
+                background_sha256=_hash(bg_cache),
                 background_time_column="time_sec",
                 background_column="background_intensity",
                 rise_source_frame=rise["rise_source_frame"],

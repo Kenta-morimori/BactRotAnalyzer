@@ -12,10 +12,10 @@ JSONの既定位置は`data/<day>/repellent_input.json`。
 初回作成では入力源とその校正を指定する。対象・閾値・ROIは対話で確認する。
 
 ```bash
-python scripts/prepare_repellent_input.py --init --day repellent-response/20261027_23 --source tiff --px2um 0.2 0.2
+python scripts/prepare_repellent_input.py --init --day repellent-response/example --source tiff --px2um 0.2 0.2
 # 撮影順を確認してから --confirm-order を付ける
-python scripts/prepare_repellent_input.py --configure --day repellent-response/20261027_23
-python scripts/04_repellent_response_analysis.py --day repellent-response/20261027_23
+python scripts/prepare_repellent_input.py --configure --day repellent-response/example
+python scripts/04_repellent_response_analysis.py --day repellent-response/example
 ```
 
 既定JSONが作成済みならinitは不要。背景CSVの後日追加も`--attach-brightness --day <day>`だけで登録できる。
@@ -27,16 +27,12 @@ python scripts/04_repellent_response_analysis.py --day repellent-response/202610
 ## TIFFの設定と実行
 
 リポジトリ直下で実行する。校正は**入力源の元画素**に対して指定する。
-今回のTIFFは0.2 μm/px、既存AVIは0.02 μm/pxであり、取り違えない。
+次のコマンドの校正値は入力例であり、実際の入力源に対応する値を指定する。
 
 ```bash
 python3 scripts/prepare_repellent_input.py --init \
-  --day repellent-response/23 --source tiff --px2um 0.2 0.2 \
-  --settings outputs/input_settings/23-tiff.json
-
-python3 scripts/prepare_repellent_input.py --init \
-  --day repellent-response/20261027_23 --source tiff --px2um 0.2 0.2 \
-  --settings outputs/input_settings/20261027_23-tiff.json
+  --day repellent-response/example --source tiff --px2um 0.2 0.2 \
+  --settings outputs/input_settings/example-tiff.json
 ```
 
 `--day`に`outputs/`を付けない。別のデータ領域を使う場合は`--data-root /path/to/data`を指定する。
@@ -51,7 +47,7 @@ configがなければフォルダ名順の番号案を表示し、`order_confirm
 
 ```bash
 python3 scripts/prepare_repellent_input.py --attach-brightness \
-  --settings outputs/input_settings/20261027_23-tiff.json
+  --settings outputs/input_settings/example-tiff.json
 ```
 
 既定ではTIFF撮影フォルダと同じデータセットの`brightness_data/`を使う。
@@ -60,12 +56,9 @@ python3 scripts/prepare_repellent_input.py --attach-brightness \
 番号と撮影名の一覧を確認・必要なら編集してから対象を設定する。
 
 ```bash
-python3 scripts/prepare_repellent_input.py --configure \
-  --settings outputs/input_settings/23-tiff.json
-
 # フォルダ名順の番号案を確認済みの場合だけ --confirm-order を付ける
 python3 scripts/prepare_repellent_input.py --configure --confirm-order \
-  --settings outputs/input_settings/20261027_23-tiff.json
+  --settings outputs/input_settings/example-tiff.json
 ```
 
 TIFFのconfigureはローカルHTML画面を開く。端末にもURLを表示する。
@@ -87,7 +80,7 @@ TIFFのconfigureはローカルHTML画面を開く。端末にもURLを表示す
 
 候補・動画は自動保存するが、解析用JSONの更新は一括承認時だけ行う。No.別の必須確認チェックや事前の手動対象指定は不要。
 撮影順が未確認の場合だけ一覧の順序を確認する。承認時は他画面による設定変更、元TIFF・動画・測定・実装の不一致を検査する。
-一括承認したNo.をJSONへ明示保存し、番号指定なしの解析はその対象を使う。保留・未承認No.を明示指定すると再生成・承認を案内する。
+一括承認したNo.をJSONへ明示保存し、番号指定なしの解析はその対象を使う。画面を開き直すと保留No.のチェックは外れた状態で表示される。保留・未承認No.を明示指定すると再生成・承認を案内する。
 旧JSONに一括承認情報がない場合は従来どおり全指定試料の確認状態を要求する。
 背景だけの変更は画像条件の承認を無効にしないが、対象・閾値・ROI・校正・範囲や元TIFFが変わった場合は再生成・再承認する。
 
@@ -113,17 +106,12 @@ HTMLは閾値が未設定の場合だけ2000を提示し、読込時に初期候
 
 ```bash
 python3 scripts/04_repellent_response_analysis.py \
-  --day repellent-response/23 --input-source tiff \
-  --input-settings outputs/input_settings/23-tiff.json
-
-python3 scripts/04_repellent_response_analysis.py \
-  --day repellent-response/20261027_23 --input-source tiff \
-  --input-settings outputs/input_settings/20261027_23-tiff.json
+  --day repellent-response/example --input-source tiff \
+  --input-settings outputs/input_settings/example-tiff.json
 ```
 
 一括承認情報があれば承認対象だけを解析する。旧JSONでは未確認の撮影があれば抽出を開始しない。一部を先に解析するには`--input-samples 1 3`を指定する。
 元の番号を維持し、選択順で再採番しない。`--all-frames`で設定範囲を明示的に解除できる。
-`23`のNo.14はconfig由来の2049–16384を継承する。元の手動上昇40秒は背景解析側の参考設定として元configに保持するが、新入口へ自動適用しない。
 背景を未提供なら全時間の重心・中心・角速度までを計算し、前後解析は未実行とする。
 Mean CSVを登録した撮影では自動検出した境界を使い、上昇前の揺らぎ・FFT、後の切替診断を実行する。
 既定の持続検出と診断、明示的な旧方式、画像承認の互換移行は[背景上昇の手順](background-rise.md)を参照する。
@@ -136,12 +124,12 @@ Mean CSVを登録した撮影では自動検出した境界を使い、上昇前
 
 ```bash
 python3 scripts/prepare_repellent_input.py --init \
-  --day repellent-response/23 --source avi --px2um 0.02 0.02 \
-  --settings outputs/input_settings/23-avi.json
+  --day repellent-response/example --source avi --px2um 0.02 0.02 \
+  --settings outputs/input_settings/example-avi.json
 
 python3 scripts/04_repellent_response_analysis.py \
-  --day repellent-response/23 --input-source avi \
-  --input-settings outputs/input_settings/23-avi.json
+  --day repellent-response/example --input-source avi \
+  --input-settings outputs/input_settings/example-avi.json
 ```
 
 AVIの面積重心抽出は既存の閾値120・最大外輪郭の連結領域を使い、対象追跡法をTIFFと同一視しない。
@@ -224,7 +212,7 @@ Mean行は元スタックの保存順で対応付け、`[inch]`は時刻に使�
 入力・抽出設定・範囲・コード・環境のハッシュをファイル名に使い、試料別・実行ID別のフォルダを作らない。
 異なる入力源・手法・校正・閾値・ROI・対象点のキャッシュは混用せず、既存AVIキャッシュに書き戻さない。
 改変・破損したキャッシュは再抽出する。古い設定や元画像を参照するmanifestは、変更を検出すると再生成を要求する。
-生成済みmanifestを`--measurement-input <path>`で指定すれば中心以降だけを再計算できる。
+生成済みmanifestを`--measurement-input <path>`で指定すれば中心以降だけを再計算できる。保存時のハッシュがある重心・背景CSVの内容が変わった場合はmanifestの再生成が必要になる。
 
 TIFFの抽出規則・接触時の限界は[独立抽出の仕様](../tiff-roi-centroid.md)を参照する。
 接触・曖昧・ROI端は理由付き欠測、ギャップ後の未指定も欠測とし、原重心を補完しない。
