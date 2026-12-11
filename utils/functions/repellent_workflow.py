@@ -48,7 +48,11 @@ def acquisition_policy(image):
 
 
 def _sha(path):
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
 
 
 def _known_id(values):
@@ -375,6 +379,12 @@ def recalculate_manifest(path):
     if not manifest.get("samples"):
         raise ValueError("measurement manifest requires samples")
     observations, supports, methods, hashes, rise_frames = [], [], {}, {str(path): _sha(path)}, {}
+    image_input = manifest.get("image_input")
+    if image_input is not None:
+        for name, digest in image_input["input_hashes"].items():
+            if _sha(name) != digest:
+                raise ValueError("original image input or settings changed; regenerate measurement manifest")
+            hashes[name] = digest
 
     def source(name):
         value = (path.parent / name).resolve()
@@ -387,8 +397,13 @@ def recalculate_manifest(path):
         if type(no) is not int or no < 1 or no in seen:
             raise ValueError("unique positive original sample numbers required")
         seen.add(no)
-        raw = pd.read_csv(source(sample["centroids"]), float_precision="round_trip")
+        centroids = source(sample["centroids"])
         metadata = json.loads(source(sample["metadata"]).read_text())
+        if (image_input is not None or "csv_sha256" in metadata) and metadata.get("csv_sha256") != hashes[
+            str(centroids)
+        ]:
+            raise ValueError("centroid CSV changed; regenerate measurement manifest")
+        raw = pd.read_csv(centroids, float_precision="round_trip")
         if metadata.get("sample_no") != no or metadata.get("frame_count") != len(raw):
             raise ValueError("centroid metadata/sample identity mismatch")
         if {"x_px", "y_px"}.issubset(raw):
@@ -404,7 +419,12 @@ def recalculate_manifest(path):
         policy = acquisition_policy(source(sample["acquisition_tiff"]))
         background = None
         if "background" in sample:
-            bg = pd.read_csv(source(sample["background"]), float_precision="round_trip")
+            background_path = source(sample["background"])
+            if "background_sha256" in sample and sample["background_sha256"] != hashes[str(background_path)]:
+                raise ValueError("background CSV changed; regenerate measurement manifest")
+            bg = pd.read_csv(background_path, float_precision="round_trip")
+            if "source_frame_1based" in bg and not np.array_equal(bg.source_frame_1based, raw.source_frame_1based):
+                raise ValueError("background/source frame numbers differ")
             if not np.array_equal(
                 bg[sample["background_time_column"]].to_numpy(), raw.time_sec.to_numpy(), equal_nan=True
             ):
@@ -418,7 +438,7 @@ def recalculate_manifest(path):
         frame, support, method = analyze_sample(
             raw,
             sample_no=no,
-            source_id=metadata.get("avi_filename", Path(sample["centroids"]).stem),
+            source_id=metadata.get("source_id", metadata.get("avi_filename", Path(sample["centroids"]).stem)),
             centroid_method=metadata["method"],
             background=background,
             rise_source_frame=cut,
@@ -435,6 +455,8 @@ def recalculate_manifest(path):
             raise RuntimeError("source changed during calculation")
     settings = workflow_settings(rise_frames, methods)
     settings.update(input_manifest_sha256=_sha(path), input_hashes=hashes)
+    if image_input is not None:
+        settings["image_input"] = image_input
     for key in ("details", "samples_per_page", "zoom_ranges"):
         if key in manifest:
             settings[key] = manifest[key]
