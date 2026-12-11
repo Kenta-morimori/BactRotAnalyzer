@@ -280,3 +280,71 @@ def test_compatibility_absolute_display_uses_signed_measurement_for_ccw_export(t
     finite = result["observations"].dropna(subset=["angular_velocity_rad_s"])
     assert finite.source_frame_1based.tolist() == [12, 16]
     assert finite.angular_velocity_rad_s.tolist() == [-2, 3]
+
+
+@pytest.mark.parametrize(
+    ("estimator", "rise_method", "manual_time"),
+    [
+        ("v2", "sustained", None),
+        ("validated", "sustained", None),
+        ("legacy", "sustained", None),
+        ("v2", "sustained", 3.0),
+        ("legacy", "legacy", None),
+    ],
+)
+def test_compatibility_phases_follow_effective_rise(
+    tmp_path, monkeypatch, captured_figures, estimator, rise_method, manual_time
+):
+    path = Path(__file__).parents[1] / "scripts/04_repellent_response_analysis.py"
+    spec = importlib.util.spec_from_file_location("compatibility_entry", path)
+    assert spec is not None and spec.loader is not None
+    entry = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(entry)
+
+    clock = np.arange(1000) / 200
+    orbit = 2 * np.pi * (20 * clock + 0.04 * np.sin(2 * np.pi * clock))
+    if estimator == "validated":
+        orbit = 2 * np.pi * np.arange(len(clock)) / 60
+    points = np.column_stack((1.3 + 0.3 * np.cos(orbit), 1.45 + 0.18 * np.sin(orbit)))
+    if estimator == "validated":
+        points += np.random.default_rng(6).normal(0, 0.02, points.shape)
+    raw = pd.DataFrame(points, columns=["x_um", "y_um"])
+    monkeypatch.setattr(param, "input_dir_bef", str(tmp_path / "inputs"))
+    monkeypatch.setattr(param, "save_dir_bef", str(tmp_path))
+    monkeypatch.setattr(param, "get_analysis_frame_ranges_config", lambda day: [(41, 1000)])
+    monkeypatch.setattr(param, "get_flag_use_manual_rise_time", lambda *args, **kwargs: manual_time is not None)
+    monkeypatch.setattr(param, "get_manual_rise_time_sec_config", lambda day: [manual_time])
+    monkeypatch.setattr(param, "get_manual_stop_frame_indices_config", lambda day: [700] if estimator == "v2" else [])
+    monkeypatch.setattr(entry.input_data, "get_tiff_avi_sample_map", lambda day: [])
+    monkeypatch.setattr(entry.input_data, "get_ordered_avi_paths", lambda day: ["synthetic.avi"])
+    monkeypatch.setattr(entry.raw_centroid, "load_all", lambda day, times: [raw])
+    monkeypatch.setattr(entry.repellent_response, "ensure_time_list", lambda day: [clock.tolist()])
+    monkeypatch.setattr(
+        entry.repellent_response, "get_background_intensity_time_series", lambda day, time_list: [[100.0] * len(clock)]
+    )
+    monkeypatch.setattr("matplotlib.figure.Figure.savefig", lambda *args, **kwargs: None)
+
+    entry.main("day", 0.5, 3, 3, 1, 0.2, 1, None, center_estimator=estimator, rise_method=rise_method)
+
+    root = tmp_path / "day/repellent_response"
+    all_rows = pd.read_csv(root / output.ALL / "angular_velocity/angular_velocity_time_series.csv")
+    assert all_rows.source_frame_1based.tolist() == list(range(41, 1001))
+    np.testing.assert_allclose(all_rows.time_sec, clock[40:])
+    assert all_rows.angular_velocity_rad_s.lt(0).any()
+    ranges = pd.read_csv(root / "00_time_list/analysis_frame_ranges.csv").set_index("phase")
+    phase_state = "selected" if manual_time is not None else "unavailable"
+    assert ranges.status.to_dict() == {"all": "selected", "pre": phase_state, "post": phase_state}
+    rise = pd.read_csv(root / "01_brightness_change/rise_summary.csv").iloc[0]
+    has_fluctuation = manual_time is not None or rise_method == "legacy"
+    assert (root / output.PRE / "fluctuation_analysis/SD_time_series.csv").exists() == has_fluctuation
+    assert (root / output.PRE / "fluctuation_analysis/SD_fft.csv").exists() == has_fluctuation
+
+    if manual_time is not None:
+        assert rise.rise_reason == "manual_time_config" and rise.rise_time_sec == manual_time
+        assert rise.rise_source_frame_1based == 601
+        assert ranges.loc[["pre", "post"], "source_start_frame_1based"].tolist() == [41, 601]
+    elif rise_method == "sustained":
+        reason = "insufficient_continuous_baseline_and_followup"
+        assert rise.rise_reason == reason and pd.isna(rise.rise_time_sec) and pd.isna(rise.rise_source_frame_1based)
+        assert ranges.loc[["pre", "post"], "reason"].tolist() == [reason, reason]
+        assert ranges.loc[["pre", "post"], "source_start_frame_1based"].isna().all()

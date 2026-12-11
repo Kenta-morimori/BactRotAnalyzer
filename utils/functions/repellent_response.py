@@ -1062,6 +1062,8 @@ def resolve_rotation_stop_indices(
     rise_indices: Sequence[float],
     automatic_stop_indices: Sequence[float],
     manual_stop_indices: Optional[Sequence[Optional[int]]] = None,
+    *,
+    require_rise_boundary: bool = False,
 ) -> Tuple[List[float], List[str]]:
     """Prefer valid manual stop indices, with automatic detection as fallback."""
     n = min(len(time_list), len(rise_indices), len(automatic_stop_indices))
@@ -1069,7 +1071,12 @@ def resolve_rotation_stop_indices(
     sources: List[str] = []
     for i in range(n):
         m = len(time_list[i])
-        rise_idx = _normalize_rise_index(float(rise_indices[i]), m)
+        boundary = float(rise_indices[i])
+        if require_rise_boundary and not np.isfinite(boundary):
+            resolved.append(float("nan"))
+            sources.append("rise_boundary_unavailable")
+            continue
+        rise_idx = _normalize_rise_index(boundary, m)
         manual_idx = (
             manual_stop_indices[i] if manual_stop_indices is not None and i < len(manual_stop_indices) else None
         )
@@ -1236,6 +1243,8 @@ def split_coordinate_components_by_rise(
     y_corr_list: Sequence[Sequence[float]],
     rise_indices: Sequence[float],
     mode: str,
+    *,
+    require_rise_boundary: bool = False,
 ) -> Tuple[
     List[List[float]],
     List[List[float]],
@@ -1272,7 +1281,8 @@ def split_coordinate_components_by_rise(
         xg = np.asarray(x_corr_list[i], dtype=float)
         yg = np.asarray(y_corr_list[i], dtype=float)
         m = min(len(t), len(xb), len(yb), len(xc), len(yc), len(xg), len(yg))
-        if m <= 0:
+        boundary = float(rise_indices[i])
+        if m <= 0 or (require_rise_boundary and not np.isfinite(boundary)):
             out_t.append([])
             out_x_before.append([])
             out_y_before.append([])
@@ -1289,7 +1299,7 @@ def split_coordinate_components_by_rise(
         yc = yc[:m]
         xg = xg[:m]
         yg = yg[:m]
-        rise_idx = _normalize_rise_index(float(rise_indices[i]), m)
+        rise_idx = _normalize_rise_index(boundary, m)
 
         if mode == "pre":
             sl = slice(0, rise_idx)
@@ -1317,6 +1327,8 @@ def split_rotational_series_by_rise(
     rise_indices: Sequence[float],
     mode: str,
     rise_time_list: Optional[Sequence[float]] = None,
+    *,
+    require_rise_boundary: bool = False,
 ) -> Tuple[List[List[float]], List[List[float]], List[List[float]]]:
     out_time: List[List[float]] = []
     out_angle: List[List[float]] = []
@@ -1334,8 +1346,14 @@ def split_rotational_series_by_rise(
         av = av[:m] if point_sampled else av[: max(0, m - 1)]
 
         orig_idx = int(valid_indices[i])
-        rise_idx = _normalize_rise_index(float(rise_indices[orig_idx]), m) if orig_idx < len(rise_indices) else m
+        boundary = float(rise_indices[orig_idx]) if orig_idx < len(rise_indices) else np.nan
+        if require_rise_boundary and not np.isfinite(boundary):
+            out_time.append([])
+            out_angle.append([])
+            out_av.append([])
+            continue
 
+        rise_idx = _normalize_rise_index(boundary, m)
         if rise_time_list is not None:
             rise_time = rise_time_list[orig_idx] if orig_idx < len(rise_time_list) else np.nan
             rise_idx = int(np.searchsorted(t, rise_time)) if np.isfinite(rise_time) else m

@@ -108,6 +108,7 @@ def _main(
     )
     repellent_response.add_rise_time_to_results(day, rise_results, time_list)
     rise_indices = [result["rise_index"] for result in rise_results]
+    require_rise_boundary = rise_method == "sustained"
 
     save2csv.save_repellent_background_intensity(time_list, background_list, day)
     save2csv.save_repellent_rise_summary(rise_results, day)
@@ -128,6 +129,7 @@ def _main(
         rise_indices=rise_indices,
         automatic_stop_indices=automatic_stop_indices,
         manual_stop_indices=param.get_manual_stop_frame_indices_config(day),
+        require_rise_boundary=require_rise_boundary,
     )
     for i, result in enumerate(rise_results):
         result_metadata = cast(dict[str, object], result)
@@ -356,6 +358,7 @@ def _main(
         y_corr_list=all_y_corr_list,
         rise_indices=rise_indices,
         mode="pre",
+        require_rise_boundary=require_rise_boundary,
     )
 
     repellent_response.save_repellent_segment_centroid_series(
@@ -379,6 +382,7 @@ def _main(
         rise_indices=rise_indices,
         mode="pre",
         rise_time_list=all_rise_time_for_centroid if center_estimator == "v2" else None,
+        require_rise_boundary=require_rise_boundary,
     )
     pre_source_frames = (
         [frames[: len(t)] for frames, t in zip(all_rot["source_frame_list"], pre_av_time_list)]
@@ -452,6 +456,7 @@ def _main(
         y_corr_list=all_y_corr_list,
         rise_indices=rise_indices,
         mode="post",
+        require_rise_boundary=require_rise_boundary,
     )
     repellent_response.save_repellent_segment_centroid_series(
         time_list=post_time_list,
@@ -476,6 +481,7 @@ def _main(
         rise_indices=rise_indices,
         mode="post",
         rise_time_list=all_rise_time_for_centroid if center_estimator == "v2" else None,
+        require_rise_boundary=require_rise_boundary,
     )
     post_source_frames = (
         [frames[len(frames) - len(t) :] for frames, t in zip(all_rot["source_frame_list"], post_av_time_list)]
@@ -530,6 +536,7 @@ def _main(
             all_rot["reference_samples"],
             all_rise_time_for_centroid,
             rise_indices=rise_indices,
+            require_rise_boundary=require_rise_boundary,
             source_starts=[int(cast(Any, row["source_start_frame_1based"])) for row in range_rows],
         )
 
