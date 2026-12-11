@@ -2,6 +2,8 @@
 
 import importlib.util
 import json
+import runpy
+import sys
 from argparse import Namespace
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -278,6 +280,63 @@ def test_interactive_choices_are_saved_and_a_cancel_preserves_old_settings(tmp_p
     with pytest.raises(ValueError, match="cancelled"):
         inputs.configure_settings(path)
     assert path.read_bytes() == saved
+
+
+@pytest.mark.parametrize("all_missing", [False, True], ids=["leading-missing", "all-missing"])
+def test_opencv_configuration_starts_at_first_valid_tiff_time(tmp_path, monkeypatch, all_missing):
+    path, settings = settings_file(tmp_path, frames=45, gap=True)
+    sample = settings["samples"][0]
+    sample.update(roi=None, seeds={}, target_confirmed=False)
+    inputs._write(path, settings)
+    before = path.read_bytes()
+    folder = Path(sample["tiff_directory"])
+    planes = sorted(folder.glob("*.tif"))
+    for source in planes if all_missing else planes[:2]:
+        with Image.open(source) as image:
+            pixels, tags = np.array(image), dict(image.tag_v2)
+        del tags[306]
+        Image.fromarray(pixels).save(source, tiffinfo=tags)
+
+    with Image.open(planes[2]) as image:
+        first_timed_plane = np.array(image)
+    picked = []
+
+    def pick_target(image):
+        assert not all_missing, "the editor must reject missing times before opening a target picker"
+        picked.append(image)
+        y, x = np.nonzero(image > 2000)
+        return [float(x.mean()), float(y.mean())]
+
+    def confirm_roi(image, roi):
+        np.testing.assert_array_equal(image, first_timed_plane)
+        assert roi is not None, "ROI must be inferred from the contiguous run starting at the first valid time"
+        return roi
+
+    monkeypatch.setattr(inputs.io, "pick_target", pick_target)
+    monkeypatch.setattr(inputs.io, "confirm_roi", confirm_roi)
+    monkeypatch.setattr(inputs, "choose_threshold", lambda image, seed, initial: 2000.0)
+    script = Path(__file__).resolve().parents[1] / "scripts/prepare_repellent_input.py"
+    monkeypatch.setattr(sys, "argv", [str(script), "--configure", "--opencv", "--settings", str(path)])
+
+    if all_missing:
+        with pytest.raises(ValueError, match=r"No\.7: at least one valid TIFF timestamp is required"):
+            runpy.run_path(str(script), run_name="__main__")
+        assert path.read_bytes() == before
+        return
+
+    runpy.run_path(str(script), run_name="__main__")
+    assert len(picked) == 3
+    np.testing.assert_array_equal(picked[0], first_timed_plane)
+    sample = json.loads(path.read_text())["samples"][0]
+    assert sample["target_confirmed"] and sample["threshold"] == 2000
+    assert set(sample["seeds"]) == {"3", "32", "42"}
+    manifest = prepare(path)
+    entry = json.loads(manifest.read_text())["samples"][0]
+    raw = pd.read_csv(entry["centroids"])
+    assert raw.source_frame_1based.to_list() == list(range(1, 41)) + list(range(42, 47))
+    assert raw.loc[:1, ["time_sec", "x_um", "y_um"]].isna().all().all()
+    assert raw.reason.iloc[:2].to_list() == ["invalid_time", "invalid_time"]
+    assert raw.loc[2, "time_sec"] == 0 and np.isfinite(raw.loc[2, "x_um"])
 
 
 def test_avi_uses_separate_method_and_native_calibration_and_refuses_count_mismatch(tmp_path):
