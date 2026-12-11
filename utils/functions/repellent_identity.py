@@ -10,8 +10,8 @@ import hashlib
 import json
 from pathlib import Path
 
-# Audited image implementation at the first batch-review contract (ADR 0008).
-LEGACY_INPUT = "8b505ca226831a716a7bc9ee04b032da34516ff42ff4554c97fc2d3501b45c33"
+# Audited whole-file implementation at 4619d03 (ADR 0008).
+LEGACY_INPUT = "50318534764ae7307aab6a79bd0c222f0acf0af95282efbdd3f93355ddc0ca0f"
 LEGACY_REVIEW = "d4e193d80c843e719ea7569f0398d6ad7064f1f96fc7b189abf3f3c106f43737"
 LEGACY_SCOPES = {
     "repellent_input.py": "9dcb21a3d6a1f76e759f4cdd49bd54e4d05c84895aac33064a0dc8b7291e63f6",
