@@ -160,3 +160,34 @@ def test_manual_time_config_is_distinct_from_retained_automatic_diagnostics(monk
     assert row["reason"] == "manual_time_config" and row["status"] == "provided"
     assert row["rise_time"] == 16.0
     assert row["automatic_detection"]["rise_time_sec"] == 15.0
+
+
+@pytest.mark.parametrize("dt", [0.25, 0.5, 1.0])
+def test_neighboring_observations_form_one_candidate_group(dt):
+    time = np.arange(0, 40, dt)
+    values = 100 + 20 * (time >= 15) + 0.02 * np.sin(2.3 * time)
+    frames = np.arange(501, 501 + len(time))
+
+    result = detect_sustained_rise(values, time, source_frames=frames)
+
+    assert result["status"] == "detected"
+    assert len(result["candidates"]) == 1
+    assert result["rise_time_sec"] == 15
+    assert result["rise_source_frame"] == frames[result["rise_index"]]
+
+
+@pytest.mark.parametrize("gap", ["time", "frame"])
+def test_sparse_rise_without_continuous_support_has_no_candidate(gap):
+    time = np.arange(0, 40, 1.0)
+    values = 100 + 20 * (time >= 15) + 0.02 * np.sin(2.3 * time)
+    frames = np.arange(501, 501 + len(time))
+    if gap == "time":
+        time[15:] += 3
+    else:
+        frames[15:] += 3
+
+    result = detect_sustained_rise(values, time, source_frames=frames)
+
+    assert result["continuous_runs"] == 2
+    assert result["status"] == "not_detected" and result["reason"] == "gap_or_missing_observations"
+    assert not result["candidates"]

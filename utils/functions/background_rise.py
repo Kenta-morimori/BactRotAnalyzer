@@ -192,18 +192,19 @@ def detect_sustained_rise(values, times, *, source_frames=None, segment_ids=None
         supported = True
         scale = max(_mad(np.diff(ry)) / np.sqrt(2), np.finfo(float).eps * max(1.0, float(np.max(np.abs(ry)))) * 100)
         targets = np.arange(rt[0] + c.baseline_sec, rt[-1] - c.rise_sec - c.persistence_sec, c.search_step_sec)
-        last_time = None
+        last_index = None
         for index in np.unique(np.searchsorted(rt, targets)):
             candidate = _candidate(rt, ry, index, scale, c)
             if candidate is None:
                 continue
             candidate["rise_index"] += int(start)
             candidate["rise_source_frame"] = int(frames[candidate["rise_index"]])
-            tau = candidate["rise_time_sec"]
-            if last_time is None or tau - last_time > 2 * c.search_step_sec:
+            # Adjacent original observations can be farther apart than the search grid.
+            # Keep them together only within this continuous run.
+            if last_index is None or (index > last_index + 1 and rt[index] - rt[last_index] > 2 * c.search_step_sec):
                 groups.append([])
             groups[-1].append(candidate)
-            last_time = tau
+            last_index = index
     candidates = []
     for group in groups:
         best = dict(max(group, key=lambda item: item["loss_improvement"]))
