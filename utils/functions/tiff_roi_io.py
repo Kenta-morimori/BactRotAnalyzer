@@ -43,6 +43,17 @@ def directory_rows(folder):
         for r in original
     ]
     maximum = nominal_max_dt(rows)
+    timed_plane = next((row["path"] for row in rows if row["time_sec"] is not None), None)
+    if timed_plane is not None:
+        # Where present, apply the same acquisition limit as standard analysis.
+        from utils.functions.repellent_workflow import acquisition_policy
+
+        try:
+            policy = acquisition_policy(timed_plane)
+        except (KeyError, ValueError):
+            pass  # The standalone TIFF extractor also supports timestamp-only images.
+        else:
+            maximum = min(maximum, policy["frame_period_s"] + policy["timestamp_quantum_s"])
     segment = 0
     for index, row in enumerate(rows):
         if index:

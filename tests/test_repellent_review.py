@@ -5,6 +5,7 @@ import json
 import re
 import shutil
 import threading
+from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -13,6 +14,7 @@ import cv2
 import numpy as np
 import pandas as pd
 import pytest
+from PIL import Image
 
 from tests.test_repellent_image_input import settings_file
 from utils.functions import repellent_input as inputs
@@ -113,6 +115,30 @@ def test_proposals_keep_saved_choices_and_reseed_each_independent_run(tmp_path):
     assert saved["threshold"] == 2200 and saved["roi"] == sample["roi"]
     assert saved["seeds"]["1"] == [37, 32] and origins["seed_origins"]["1"] == "saved"
     assert json.loads(path.read_text())["samples"][0]["roi"] is None
+
+
+def test_acquisition_gap_restarts_target_even_when_typical_observed_step_is_long(tmp_path, fake_encoder):
+    path, settings = settings_file(tmp_path, frames=3)
+    sample = settings["samples"][0]
+    folder = Path(sample["tiff_directory"])
+    start = datetime(2026, 1, 1)
+    for frame, offset in enumerate((0, 5, 18)):
+        name = folder / f"recording_{frame:05}.tif"
+        with Image.open(name) as image:
+            plane, tags = np.array(image), dict(image.tag_v2)
+        tags[306] = (start + timedelta(milliseconds=offset)).strftime("%m/%d/%Y %H:%M:%S.%f")
+        Image.fromarray(plane).save(name, tiffinfo=tags)
+
+    rows = review.images.directory_rows(folder)
+    assert [row["segment_id"] for row in rows] == [0, 0, 1]
+    artifact = review.generate(sample, path, tmp_path / "review", threading.Event(), lambda *_: None)
+    assert artifact["eligible"]
+    assert artifact["origins"]["seed_origins"]["3"] == "central_candidate"
+    observations = pd.read_csv(tmp_path / "review/centroids.csv")
+    assert observations.target_id.to_list() == ["recording@selection-1"] * 2 + ["recording@selection-3"]
+    video = json.loads((tmp_path / "review/presentation.json").read_text())
+    assert [row["source_frame_1based"] for row in video["frames"]] == [1, 2, 3]
+    assert [row["time_sec"] for row in video["frames"]] == [0, 0.005, 0.018]
 
 
 def test_movie_csv_pairing_gaps_and_approved_cache_reuse(tmp_path, fake_encoder, monkeypatch):
