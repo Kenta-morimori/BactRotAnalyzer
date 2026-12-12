@@ -213,3 +213,8 @@ python3 scripts/tiff_roi_centroid.py --input data/example/tiff_frames \
 入力源別の校正・キャッシュを使って元画像から標準measurement manifestを生成し、中心以降を再計算します。
 ユーザー作成の`brightness_data/<撮影名>.csv`を登録し、従来の自動処理で上昇点を検出します。背景未提供・未検出の前後指標は未実行です。
 [コマンド・設定・外部背景の契約](../docs/analysis/repellent-image-input.md)を参照してください。
+
+### SJW46 23°Cの揺らぎ周波数帯域比較
+
+`compare_fluctuation_frequency.py` は保存済みの7細胞について、高周波・低周波の除去前後を5段図と定量表で比較します。
+[実行手順・出力一覧](../docs/analysis/fluctuation-frequency-comparison.md)を参照してください。
