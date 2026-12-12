@@ -56,8 +56,8 @@ def _write_figure(path: Path, cell: str, result: FrequencyComparison) -> None:
     panels = (
         (0, OMEGA, "1  Angular velocity [rad/s]\nCCW positive", "#455a64"),
         (1, CENTERED, "2  Fluctuation\nSegment mean removed", "#243f78"),
-        (3, HIGH_REMOVED, "4  High frequencies removed\n< 80 Hz", "#00745e"),
-        (4, LOW_REMOVED, "5  Low frequencies removed\n≥ 1 Hz", "#9a4c12"),
+        (3, HIGH_REMOVED, "4  High band removed\n< 80 Hz", "#00745e"),
+        (4, LOW_REMOVED, "5  Low band removed\n≥ 1 Hz", "#9a4c12"),
     )
     for index, column, label, color in panels:
         ax = axes[index]
